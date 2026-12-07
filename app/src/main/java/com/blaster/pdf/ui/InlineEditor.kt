@@ -184,7 +184,7 @@ fun InlineField(vm: AppViewModel, e: InlineEdit, widthPx: Int, pageWidthPt: Floa
         // Asa para arrastrar el texto mientras se edita
         Box(
             Modifier
-                .offset { IntOffset(-(28.dp.roundToPx()), -(4.dp.roundToPx())) }
+                .offset { IntOffset(-(6.dp.roundToPx()), -(34.dp.roundToPx())) }
                 .size(24.dp)
                 .background(primary, CircleShape)
                 .pointerInput(e) {
