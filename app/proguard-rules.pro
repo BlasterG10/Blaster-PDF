@@ -1,0 +1,2 @@
+-keep class com.blaster.pdf.engine.PdfNative { *; }
+-keepclasseswithmembernames class * { native <methods>; }

@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+app/src/main/cpp/pdfium/
+app/src/main/jniLibs/
+.cxx/
