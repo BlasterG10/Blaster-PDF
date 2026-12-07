@@ -25,8 +25,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -72,19 +74,83 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Brand = Color(0xFFE53935)
+/** Paleta suave, estilo Apple / Adobe moderno: grises cálidos, azul sobrio y poco rojo. */
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF0A6CFF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE5EFFF),
+    onPrimaryContainer = Color(0xFF08306B),
+    secondary = Color(0xFF6E6E73),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF0F0F3),
+    onSecondaryContainer = Color(0xFF1C1C1E),
+    tertiary = Color(0xFFFF5F57),
+    tertiaryContainer = Color(0xFFFFE9E7),
+    background = Color(0xFFF5F5F7),
+    onBackground = Color(0xFF1C1C1E),
+    surface = Color.White,
+    onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0xFFF0F0F3),
+    onSurfaceVariant = Color(0xFF6E6E73),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFAFAFC),
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFEDEDF0),
+    outline = Color(0xFFC7C7CC),
+    outlineVariant = Color(0xFFE5E5EA),
+    error = Color(0xFFE5483D),
+    inverseSurface = Color(0xFF2C2C2E),
+    inverseOnSurface = Color.White,
+)
+
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF4C9BFF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF173158),
+    onPrimaryContainer = Color(0xFFD6E6FF),
+    secondary = Color(0xFF98989F),
+    secondaryContainer = Color(0xFF2C2C2E),
+    onSecondaryContainer = Color(0xFFF2F2F7),
+    tertiary = Color(0xFFFF7A72),
+    tertiaryContainer = Color(0xFF4A1E1B),
+    background = Color(0xFF0F0F11),
+    onBackground = Color(0xFFF2F2F7),
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFF98989F),
+    surfaceContainerLowest = Color(0xFF0F0F11),
+    surfaceContainerLow = Color(0xFF161618),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF242426),
+    surfaceContainerHighest = Color(0xFF2C2C2E),
+    outline = Color(0xFF48484A),
+    outlineVariant = Color(0xFF2C2C2E),
+    error = Color(0xFFFF6961),
+    inverseSurface = Color(0xFFF2F2F7),
+    inverseOnSurface = Color(0xFF1C1C1E),
+)
+
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(ctx).copy(primary = Color(0xFFFF8A80), primaryContainer = Color(0xFF8C1D18))
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(ctx).copy(primary = Brand, primaryContainer = Color(0xFFFFDAD6))
-        dark -> darkColorScheme(primary = Color(0xFFFF8A80), primaryContainer = Color(0xFF8C1D18))
-        else -> lightColorScheme(primary = Brand, primaryContainer = Color(0xFFFFDAD6))
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val base = Typography()
+    val typography = base.copy(
+        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    )
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, shapes = AppShapes, typography = typography, content = content)
 }
 
 @Composable

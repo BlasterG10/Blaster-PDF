@@ -403,7 +403,7 @@ static FPDF_PAGEOBJECT makeText(FPDF_DOCUMENT doc, FPDF_FONT font, float size,
 // lines: cada línea va un renglón más abajo (interlineado = leading * tamaño).
 FN(jboolean, nReplaceText)(JNIEnv* env, jobject, jlong docH, jlong pageH, jintArray indices,
                            jobjectArray lines, jlong fontH, jfloat newSize, jlong argb,
-                           jfloat leading) {
+                           jfloat leading, jfloat dx, jfloat dy) {
     FPDF_DOCUMENT doc = H<FPDF_DOCUMENT>(docH);
     FPDF_PAGE page = H<FPDF_PAGE>(pageH);
     jsize ni = env->GetArrayLength(indices);
@@ -421,6 +421,8 @@ FN(jboolean, nReplaceText)(JNIEnv* env, jobject, jlong docH, jlong pageH, jintAr
 
     FS_MATRIX m{1, 0, 0, 1, 0, 0};
     FPDFPageObj_GetMatrix(firstObj, &m);
+    m.e += dx;
+    m.f += dy;
     float size = 0;
     FPDFTextObj_GetFontSize(firstObj, &size);
     if (newSize > 0) size = newSize;
@@ -447,6 +449,7 @@ FN(jboolean, nReplaceText)(JNIEnv* env, jobject, jlong docH, jlong pageH, jintAr
         std::vector<FPDF_WCHAR> w0 = toWide(env, s0);
         env->DeleteLocalRef(s0);
         FPDFText_SetText(firstObj, w0.data());
+        if (dx != 0 || dy != 0) FPDFPageObj_Transform(firstObj, 1, 0, 0, 1, dx, dy);
         if (newSize > 0) FPDFTextObj_SetFontSize(firstObj, size);
         if (argb != 0) {
             FPDFPageObj_SetFillColor(firstObj, R, G, B, A);

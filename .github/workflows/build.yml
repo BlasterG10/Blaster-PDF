@@ -25,7 +25,16 @@ jobs:
         run: ./scripts/fetch-pdfium.sh
 
       - name: Compilar
-        run: ./gradlew --no-daemon assembleRelease
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log
+
+      - name: Mostrar errores
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: |error:|What went wrong|FAILURE|Execution failed" -A2 build.log | head -60 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
 
       - name: Preparar APK
         run: |

@@ -5,10 +5,15 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -36,6 +41,25 @@ enum class Mode { VIEW, EDIT, ADD_TEXT, PLACE_IMAGE, HIGHLIGHT }
 
 data class Recent(val uri: String, val name: String, val time: Long)
 
+/** Edición en línea (directamente sobre la página, como en Word). */
+class InlineEdit(val page: Int, val block: Block, tapRef: Offset?, val isNew: Boolean = false) {
+    var value by mutableStateOf(TextFieldValue(block.text, TextRange(block.text.length)))
+    var pendingTap: Offset? = tapRef
+    var plan by mutableStateOf<FontPlan?>(null)
+    var baseTypeface by mutableStateOf<Typeface?>(null)
+    var sizePt by mutableFloatStateOf(block.first.effSize)
+    var color by mutableStateOf<Long?>(null)
+    var forcedFamily by mutableStateOf<String?>(null)
+    /** Desplazamiento en coordenadas de referencia (arrastre). */
+    var offset by mutableStateOf(Offset.Zero)
+    /** Área ocupada por el cuadro de texto (coordenadas de referencia). */
+    var fieldRect by mutableStateOf(android.graphics.RectF())
+
+    val changed: Boolean
+        get() = if (isNew) value.text.isNotBlank() else value.text != block.text || kotlin.math.abs(sizePt - block.first.effSize) > 0.05f ||
+            color != null || offset != Offset.Zero || forcedFamily != null
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     val fonts = FontResolver(app)
@@ -59,6 +83,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val blocks = mutableStateMapOf<Int, List<Block>>()
     var selected by mutableStateOf<Pair<Int, Block>?>(null)
     var editing by mutableStateOf<Pair<Int, Block>?>(null)
+    var inline by mutableStateOf<InlineEdit?>(null)
     var addTextAt by mutableStateOf<Triple<Int, Float, Float>?>(null)
     var pendingImage by mutableStateOf<Bitmap?>(null)
     var searchResults by mutableStateOf<Map<Int, List<RectF>>>(emptyMap())
@@ -180,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeDoc() {
+        inline = null
         viewModelScope.launch {
             doc?.close()
             doc = null
@@ -246,6 +272,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setEditMode(m: Mode) {
+        commitInline()
         mode = m
         selected = null
         if (m != Mode.VIEW) blocks.clear()
@@ -263,6 +290,102 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             editing = null
             pageChanged(page)
         }
+    }
+
+    // ---------------- edición en línea ----------------
+    fun startInline(page: Int, b: Block, tapRef: Offset?) {
+        commitInline()
+        val d = doc ?: return
+        val e = InlineEdit(page, b, tapRef)
+        selected = null
+        inline = e
+        viewModelScope.launch { e.baseTypeface = d.displayTypeface(page, b) }
+    }
+
+    /** Empieza a escribir texto nuevo en el punto tocado (en la página, sin ventanas). */
+    fun startNewText(page: Int, xRef: Float, yRef: Float) {
+        commitInline()
+        val d = doc ?: return
+        val size = 14f
+        val fontRef = size * REF_W / d.sizes[page].width
+        val rect = RectF(xRef, yRef - fontRef, xRef + fontRef * 4, yRef)
+        val fake = com.blaster.pdf.engine.PObj(
+            index = -1, type = com.blaster.pdf.engine.PdfNative.OBJ_TEXT, rect = rect,
+            pageRect = RectF(0f, 0f, 0f, 0f), matrix = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f), size = size,
+        )
+        val e = InlineEdit(page, Block(-1, listOf(fake), rect, ""), null, isNew = true)
+        e.forcedFamily = "Liberation Sans"
+        selected = null
+        inline = e
+        viewModelScope.launch { e.baseTypeface = familyEntry("Liberation Sans", false, false)?.let { fonts.typeface(it.file) } }
+    }
+
+    fun setNewTextFamily(e: InlineEdit, family: String) {
+        e.forcedFamily = family
+        viewModelScope.launch { e.baseTypeface = familyEntry(family, false, false)?.let { fonts.typeface(it.file) } }
+    }
+
+    fun typefaceFor(e: InlineEdit): Typeface? {
+        val p = e.plan
+        return (if (p != null) doc?.typefaceFor(p) else null) ?: e.baseTypeface
+    }
+
+    suspend fun refreshPlan(e: InlineEdit) {
+        if (e.isNew) return
+        val forced = e.forcedFamily?.let {
+            val o = e.block.first
+            familyEntry(it, o.weight >= 600 || com.blaster.pdf.engine.isBoldName(o.fontName), o.italicAngle != 0 || com.blaster.pdf.engine.isItalicName(o.fontName))
+        }
+        e.plan = planFont(e.page, e.block, e.value.text, forced)
+    }
+
+    fun commitInline() {
+        if (inline == null) return
+        viewModelScope.launch { commitInlineNow() }
+    }
+
+    /** Aplica la edición en línea pendiente (si la hay) y espera a que termine. */
+    suspend fun commitInlineNow() {
+        val e = inline ?: return
+        inline = null
+        if (!e.changed) return
+        val d = doc ?: return
+        busy = "Aplicando…"
+        if (e.isNew) {
+            try {
+                val r = e.block.rect
+                val ok = d.addText(
+                    e.page, r.left + e.offset.x, r.bottom + e.offset.y, e.value.text,
+                    e.forcedFamily ?: "Liberation Sans", false, false, e.sizePt, e.color ?: 0xFF000000L,
+                )
+                if (!ok) toast("No se pudo agregar el texto")
+            } finally {
+                busy = null
+            }
+            pageChanged(e.page)
+            return
+        }
+        try {
+            refreshPlan(e)
+            val plan = e.plan ?: return
+            val newSize = if (kotlin.math.abs(e.sizePt - e.block.first.effSize) > 0.05f) e.sizePt else null
+            val ok = if (e.value.text.isBlank()) d.deleteBlocks(e.page, listOf(e.block))
+            else d.replaceText(e.page, e.block, e.value.text, plan, newSize, e.color, e.offset.x, e.offset.y)
+            if (!ok) toast("No se pudo cambiar el texto")
+        } finally {
+            busy = null
+        }
+        pageChanged(e.page)
+    }
+
+    fun cancelInline() {
+        inline = null
+    }
+
+    fun deleteInline() {
+        val e = inline ?: return
+        inline = null
+        deleteBlock(e.page, e.block)
     }
 
     fun deleteBlock(page: Int, b: Block) {
@@ -328,7 +451,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undo() {
         val d = doc ?: return
-        viewModelScope.launch { if (d.undo()) structureChanged() }
+        viewModelScope.launch {
+            if (inline != null) { inline = null; return@launch }
+            if (d.undo()) structureChanged()
+        }
     }
 
     fun redo() {
@@ -416,8 +542,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save(onNeedSaveAs: () -> Unit) {
         val d = doc ?: return
-        val uri = sourceUri ?: return onNeedSaveAs()
+        val uri = sourceUri
         viewModelScope.launch {
+            commitInlineNow()
+            if (uri == null) {
+                onNeedSaveAs()
+                return@launch
+            }
             busy = "Guardando…"
             try {
                 val tmp = File(workDir, "save_${System.currentTimeMillis()}.pdf")
@@ -438,6 +569,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveAs(uri: Uri) {
         val d = doc ?: return
         viewModelScope.launch {
+            commitInlineNow()
             busy = "Guardando…"
             try {
                 val tmp = File(workDir, "save_${System.currentTimeMillis()}.pdf")
@@ -461,6 +593,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun shareIntent(onReady: (Intent) -> Unit) {
         val d = doc ?: return
         viewModelScope.launch {
+            commitInlineNow()
             busy = "Preparando…"
             try {
                 val dir = File(ctx.cacheDir, "share").apply { mkdirs() }

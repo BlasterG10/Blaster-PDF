@@ -2,6 +2,8 @@ package com.blaster.pdf.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.RectF
 import android.util.SizeF
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -262,6 +264,41 @@ class PdfDoc private constructor(
         FontPlan.FromFile(m.entry, m.exact, name, missing)
     }
 
+    private val displayTf = HashMap<String, Typeface?>()
+
+    /**
+     * Tipo de letra para MOSTRAR el texto mientras se edita en la página.
+     * Primero la fuente que trae el PDF (si Android la puede leer), si no la misma fuente
+     * o su gemela desde archivo.
+     */
+    suspend fun displayTypeface(pageIdx: Int, b: Block): Typeface? = withContext(PdfThread) {
+        val o = b.first
+        if (displayTf.containsKey(o.fontKey)) return@withContext displayTf[o.fontKey]
+        var tf: Typeface? = null
+        try {
+            val data = PdfNative.nFontData(page(pageIdx), o.index)
+            if (data != null && data.size > 12) {
+                val f = File(ctx.cacheDir, "disp_${o.fontKey.hashCode()}.otf")
+                if (!f.exists()) f.writeBytes(data)
+                val cand = try { Typeface.createFromFile(f) } catch (_: Throwable) { null }
+                if (cand != null) {
+                    val paint = Paint().apply { typeface = cand }
+                    val chars = b.text.filter { !it.isWhitespace() }
+                    if (chars.isNotEmpty() && chars.all { paint.hasGlyph(it.toString()) }) tf = cand
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        if (tf == null) tf = fonts.find(o)?.let { fonts.typeface(it.entry.file) }
+        displayTf[o.fontKey] = tf
+        tf
+    }
+
+    fun typefaceFor(plan: FontPlan): Typeface? = when (plan) {
+        is FontPlan.FromFile -> fonts.typeface(plan.entry.file)
+        else -> null
+    }
+
     private fun fontHandle(plan: FontPlan): Long = when (plan) {
         is FontPlan.Original -> 0L
         is FontPlan.Extracted -> loadedFonts.getOrPut("x:" + plan.fontKey) { PdfNative.nLoadFont(handle, plan.data, false) }
@@ -311,13 +348,25 @@ class PdfDoc private constructor(
     }
 
     // ---------------- edición ----------------
-    suspend fun replaceText(pageIdx: Int, b: Block, text: String, plan: FontPlan, newSize: Float?, argb: Long?): Boolean =
+    suspend fun replaceText(
+        pageIdx: Int, b: Block, text: String, plan: FontPlan, newSize: Float?, argb: Long?,
+        dxRef: Float = 0f, dyRef: Float = 0f,
+    ): Boolean =
         withContext(PdfThread) {
+            val p = page(pageIdx)
+            var dx = 0f
+            var dy = 0f
+            if (dxRef != 0f || dyRef != 0f) {
+                val a = PdfNative.nDeviceToPage(p, REF_W, refHeight(pageIdx), b.rect.left, b.rect.top)
+                val c = PdfNative.nDeviceToPage(p, REF_W, refHeight(pageIdx), b.rect.left + dxRef, b.rect.top + dyRef)
+                dx = c[0] - a[0]
+                dy = c[1] - a[1]
+            }
             snapshot()
             val lines = text.replace("\r", "").split('\n').toTypedArray()
             val font = fontHandle(plan)
             val rawSize = if (newSize != null && newSize > 0) newSize / b.first.scale else 0f
-            val ok = PdfNative.nReplaceText(handle, page(pageIdx), b.indices, lines, font, rawSize, argb ?: 0L, 1.2f)
+            val ok = PdfNative.nReplaceText(handle, p, b.indices, lines, font, rawSize, argb ?: 0L, 1.2f, dx, dy)
             if (ok && plan !is FontPlan.Original) seen = null
             ok
         }

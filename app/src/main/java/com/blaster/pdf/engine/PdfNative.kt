@@ -29,7 +29,7 @@ object PdfNative {
     external fun nCloseFont(font: Long)
     external fun nReplaceText(
         doc: Long, page: Long, indices: IntArray, lines: Array<String>,
-        font: Long, newSize: Float, argb: Long, leading: Float,
+        font: Long, newSize: Float, argb: Long, leading: Float, dx: Float, dy: Float,
     ): Boolean
     external fun nAddText(
         doc: Long, page: Long, font: Long, size: Float, lines: Array<String>,
