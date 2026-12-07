@@ -62,7 +62,6 @@ android {
             useLegacyPackaging = true
         }
     }
-    androidResources { noCompress += "ttf" }
 }
 
 dependencies {
