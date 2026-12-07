@@ -141,6 +141,28 @@ static void rectToDev(FPDF_PAGE page, int w, int h, float l, float b, float r, f
     out[0] = minx; out[1] = miny; out[2] = maxx; out[3] = maxy;
 }
 
+// PDFium, al reescribir la página, solo sabe escribir colores RGB o gris. Los colores en CMYK,
+// ICC, CalRGB, etc. quedarían sin color (= NEGRO). Antes de regenerar convertimos todos los
+// colores de la página a su equivalente RGB.
+static void normalizeColors(FPDF_PAGE page) {
+    int n = FPDFPage_CountObjects(page);
+    for (int i = 0; i < n; i++) {
+        FPDF_PAGEOBJECT o = FPDFPage_GetObject(page, i);
+        if (!o) continue;
+        int type = FPDFPageObj_GetType(o);
+        if (type == FPDF_PAGEOBJ_IMAGE || type == FPDF_PAGEOBJ_FORM) continue;
+        unsigned int R = 0, G = 0, B = 0, A = 255;
+        if (FPDFPageObj_GetFillColor(o, &R, &G, &B, &A)) FPDFPageObj_SetFillColor(o, R, G, B, A);
+        R = G = B = 0; A = 255;
+        if (FPDFPageObj_GetStrokeColor(o, &R, &G, &B, &A)) FPDFPageObj_SetStrokeColor(o, R, G, B, A);
+    }
+}
+
+static FPDF_BOOL generate(FPDF_PAGE page) {
+    normalizeColors(page);
+    return FPDFPage_GenerateContent(page);
+}
+
 // ---------- ciclo de vida ----------
 FN(void, nInit)(JNIEnv*, jobject) {
     FPDF_InitLibrary();
@@ -455,7 +477,7 @@ FN(jboolean, nReplaceText)(JNIEnv* env, jobject, jlong docH, jlong pageH, jintAr
         if (!FPDFPage_InsertObjectAtIndex(page, created[i], (unsigned long)pos))
             FPDFPage_InsertObject(page, created[i]);
     }
-    return FPDFPage_GenerateContent(page) ? JNI_TRUE : JNI_FALSE;
+    return generate(page) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Agrega texto nuevo. x,y = origen de la línea base en coordenadas de página.
@@ -487,7 +509,7 @@ FN(jboolean, nAddText)(JNIEnv* env, jobject, jlong docH, jlong pageH, jlong font
         }
     }
     if (!any) return JNI_FALSE;
-    return FPDFPage_GenerateContent(page) ? JNI_TRUE : JNI_FALSE;
+    return generate(page) ? JNI_TRUE : JNI_FALSE;
 }
 
 FN(jboolean, nRemoveObjects)(JNIEnv* env, jobject, jlong pageH, jintArray indices) {
@@ -501,7 +523,7 @@ FN(jboolean, nRemoveObjects)(JNIEnv* env, jobject, jlong pageH, jintArray indice
         if (o) objs.push_back(o);
     }
     for (auto o : objs) removeObj(page, o);
-    return FPDFPage_GenerateContent(page) ? JNI_TRUE : JNI_FALSE;
+    return generate(page) ? JNI_TRUE : JNI_FALSE;
 }
 
 FN(jboolean, nTransformObjects)(JNIEnv* env, jobject, jlong pageH, jintArray indices, jdouble a,
@@ -516,7 +538,7 @@ FN(jboolean, nTransformObjects)(JNIEnv* env, jobject, jlong pageH, jintArray ind
         if (o) objs.push_back(o);
     }
     for (auto o : objs) FPDFPageObj_Transform(o, a, b, c, d, e, f);
-    return FPDFPage_GenerateContent(page) ? JNI_TRUE : JNI_FALSE;
+    return generate(page) ? JNI_TRUE : JNI_FALSE;
 }
 
 // ---------- imágenes ----------
@@ -562,7 +584,7 @@ FN(jboolean, nInsertImage)(JNIEnv* env, jobject, jlong docH, jlong pageH, jobjec
     }
     FPDFImageObj_SetMatrix(img, w, 0, 0, h, x, y);
     FPDFPage_InsertObject(H<FPDF_PAGE>(pageH), img);
-    return FPDFPage_GenerateContent(H<FPDF_PAGE>(pageH)) ? JNI_TRUE : JNI_FALSE;
+    return generate(H<FPDF_PAGE>(pageH)) ? JNI_TRUE : JNI_FALSE;
 }
 
 // ---------- páginas ----------
